@@ -1,5 +1,19 @@
+import java.util.Properties
+
 plugins {
     id "com.android.application"
+}
+
+// CI 签名：workflow 配置了签名 Secrets 时在仓库根生成 keystore.properties（键名与下方
+// signingConfigs.ciRelease 读取的 project property 一一对应，见 build-apk.yml 的
+// Prepare release signing 步骤）。文件不存在时 release 回落 debug 签名。
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+if (keystorePropertiesFile.exists()) {
+    def keystoreProperties = new Properties()
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+    keystoreProperties.each { k, v ->
+        project.setProperty(k, v)
+    }
 }
 
 android {
@@ -10,8 +24,10 @@ android {
         applicationId "com.bydxdm.edgetunnelupdater"
         minSdk 23
         targetSdk 35
-        versionCode 4
-        versionName "1.2.0"
+        // CI 注入（-PversionCode= -PversionName=，tag 触发取 tag 号、常规 push 用 run_number 派生）；
+        // 本地构建不传参时保持 1.2.0(4)（2026-11-08 rebase 时对齐已发布版本）
+        versionCode project.hasProperty("versionCode") ? (project.property("versionCode") as int) : 4
+        versionName project.hasProperty("versionName") ? project.property("versionName").toString() : "1.2.0"
     }
 
     signingConfigs {

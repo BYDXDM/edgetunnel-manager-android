@@ -35,15 +35,20 @@
 - 默认使用上游项目最新源码；上游项目按 GPL-2.0 发布。本项目只实现更新工具，不替代或重新发布上游项目。
 - 本工具只应操作你本人有权限管理的 Cloudflare 账号、项目和脚本。请遵守 Cloudflare 条款、上游项目许可证及所在地法律法规。
 
-## 编译 APK
+## 编译 APK / CI 发版
 
-GitHub Actions 会在 push 到 `main` 后自动编译并创建 Release。也可以在 Actions 页面手动运行 `Build APK`。
+CI 工作流：`.github/workflows/build-apk.yml`（ubuntu-latest，Temurin Java 17 + Android SDK 35，`assembleRelease`）。
 
-本项目使用 Java + Android SDK，网络层使用 OkHttp 处理 Cloudflare API 的 PATCH 和 multipart 请求。APK 产物位于：
+- **触发**：push 到 `main` 自动构建；Actions 页面手动运行 `Build APK`（`workflow_dispatch`）。
+- **版本号**：CI 自动注入——常规构建 `versionCode=<run_number>`、`versionName=1.0.<run_number>`（与 Release tag `v1.0.<run_number>` 一致，APK 可覆盖升级）；以 tag 触发时取 tag 名（去 `v` 前缀）。本地构建不传参时默认 `1.0.0 (1)`，也可用 `-PversionCode= -PversionName=` 手动指定（见 `app/build.gradle`）。
+- **签名**：在仓库 Secrets 配置 `RELEASE_KEYSTORE_BASE64` / `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD` 后，CI 解码 keystore 到 `app/release.keystore` 并生成 `keystore.properties`（`app/build.gradle` 读取后走 `ciRelease` signingConfig），Release APK 用**固定密钥**签名——这是覆盖安装的前提。生成 keystore：`keytool -genkeypair -v -keystore release.keystore -alias <别名> -keyalg RSA -keysize 2048 -validity 10000`，再 `base64 -w0 release.keystore` 填入 Secret。
+- **未配置签名 Secrets 时**：回退 debug 签名并在构建日志打 `::warning::` 警告（CI 不会失败），但该 APK 每次签名都不同、无法覆盖升级。
+- **产物**：`app/build/outputs/apk/release/app-release.apk`，同时上传 artifact（名称 `edgetunnel-updater-apk`）。
+- **Release**：**每次构建**都会自动创建 GitHub Release，tag 为 `v1.0.<run_number>`（如 `v1.0.42`），并挂上 APK——无需手动打 tag。
 
-```text
-app/build/outputs/apk/release/app-release.apk
-```
+应用信息：包名 `com.bydxdm.edgetunnelupdater`，minSdk 23 / targetSdk 35。网络层使用 OkHttp 处理 Cloudflare API 的 PATCH 和 multipart 请求；API Token 经 `SecureStore`（Android Keystore + AES-GCM）加密存储在本机。
+
+本地编译：`./gradlew assembleRelease`（需 Android SDK）。
 
 ## API 实现依据
 

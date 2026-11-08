@@ -31,10 +31,51 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      # 配置了签名 Secrets 时解码 keystore 并生成 keystore.properties（app/build.gradle 读取，
+      # 键名与其 signingConfigs.ciRelease 一致）走固定 release 签名；未配置时打醒目警告并
+      # 回退 debug 签名——CI 保持绿，但该 APK 每次构建签名都不同、无法覆盖升级。
+      - name: Prepare release signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::warning::未配置 RELEASE_KEYSTORE_BASE64 等签名 Secrets，本次 Release APK 将退回 debug 签名（每次构建签名都不同，用户无法覆盖升级）。请在仓库 Settings > Secrets and variables > Actions 配置 RELEASE_KEYSTORE_BASE64 / RELEASE_KEYSTORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD。"
+            exit 0
+          fi
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+          echo "releaseStoreFile=release.keystore" > keystore.properties
+          echo "releaseStorePassword=$RELEASE_KEYSTORE_PASSWORD" >> keystore.properties
+          echo "releaseKeyAlias=$RELEASE_KEY_ALIAS" >> keystore.properties
+          echo "releaseKeyPassword=$RELEASE_KEY_PASSWORD" >> keystore.properties
+
+      # 版本号：tag 触发时取 tag 名（去 v 前缀）；常规 push / workflow_dispatch 用 run_number
+      # 派生（versionCode=run_number，versionName=1.0.<run_number>，与 Release tag 保持一致）
+      - name: Derive release version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            version_name="${GITHUB_REF_NAME#v}"
+          else
+            version_name="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          version_code="${version_name##*.}"
+          case "$version_code" in
+            ''|*[!0-9]*) version_code="$GITHUB_RUN_NUMBER" ;;
+          esac
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+
       - name: Build release APK
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleRelease
+          ./gradlew --no-daemon --stacktrace assembleRelease \
+            -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
