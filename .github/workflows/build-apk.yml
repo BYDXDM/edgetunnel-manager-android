@@ -23,8 +23,15 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      # setup-android 默认会执行 sdkmanager --licenses 自动接受许可；runner 镜像升到
+      # cmdline-tools 16.0 后这一步稳定失败（Wrong version in preinstalled sdkmanager），
+      # 导致整个 job 挂在 Set up Android SDK。这里关掉它自带的许可接受，交给下一步
+      # 已有的 yes | sdkmanager --licenses（带容错）处理。
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: false
+          log-accepted-android-sdk-licenses: false
 
       - name: Install Android SDK packages
         run: |
