@@ -9,3 +9,11 @@
 app/build/
 *.jks
 *.keystore
+
+# 签名材料只留本地
+keystore.properties
+*.keystore
+app/release.keystore
+
+# Mimosa 本地扫描产物
+.mimosa/
