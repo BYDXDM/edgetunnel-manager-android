@@ -23,20 +23,20 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      # setup-android 默认会执行 sdkmanager --licenses 自动接受许可；runner 镜像升到
-      # cmdline-tools 16.0 后这一步稳定失败（Wrong version in preinstalled sdkmanager），
-      # 导致整个 job 挂在 Set up Android SDK。这里关掉它自带的许可接受，交给下一步
-      # 已有的 yes | sdkmanager --licenses（带容错）处理。
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: false
-          log-accepted-android-sdk-licenses: false
-
+      # 不用 android-actions/setup-android：它在内部执行 sdkmanager "tools"，
+      # 而 runner 镜像已升到 cmdline-tools 16.0，该包名被移除，job 稳定挂在
+      # "Set up Android SDK"（Failed to find package 'tools'）。ubuntu-latest
+      # 本身预装 Android SDK，这里直接用它，只补装构建需要的 platform 与 build-tools。
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKM="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKM" ]; then
+            SDKM=$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f | head -n 1)
+          fi
+          echo "sdkmanager: $SDKM"
+          yes | "$SDKM" --licenses >/dev/null || true
+          "$SDKM" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       # 配置了签名 Secrets 时解码 keystore 并生成 keystore.properties（app/build.gradle 读取，
       # 键名与其 signingConfigs.ciRelease 一致）走固定 release 签名；未配置时打醒目警告并
