@@ -58,7 +58,7 @@ android {
 }
 
 dependencies {
-    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    implementation "com.squareup.okhttp3:okhttp:5.5.1"
 }
 
 // 缺 release 签名时直接让 release 构建失败，避免产出 debug 签名/未签名的“正式版”。
