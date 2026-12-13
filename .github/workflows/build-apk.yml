@@ -90,7 +90,7 @@ jobs:
             -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: edgetunnel-updater-apk
           path: app/build/outputs/apk/release/app-release.apk
