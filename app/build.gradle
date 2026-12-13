@@ -6,7 +6,8 @@ plugins {
 
 // CI 签名：workflow 配置了签名 Secrets 时在仓库根生成 keystore.properties（键名与下方
 // signingConfigs.ciRelease 读取的 project property 一一对应，见 build-apk.yml 的
-// Prepare release signing 步骤）。文件不存在时 release 回落 debug 签名。
+// Prepare release signing 步骤）。缺签名时 release 构建直接失败，绝不回退 debug 签名
+// （debug 签名每次构建都不同，产物无法覆盖升级，不应作为正式版发布）。
 def keystorePropertiesFile = rootProject.file("keystore.properties")
 if (keystorePropertiesFile.exists()) {
     def keystoreProperties = new Properties()
@@ -44,9 +45,9 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig project.hasProperty("releaseStoreFile")
-                    ? signingConfigs.ciRelease
-                    : signingConfigs.debug
+            if (project.hasProperty("releaseStoreFile")) {
+                signingConfig signingConfigs.ciRelease
+            }
         }
     }
 
@@ -58,4 +59,18 @@ android {
 
 dependencies {
     implementation "com.squareup.okhttp3:okhttp:4.12.0"
+}
+
+// 缺 release 签名时直接让 release 构建失败，避免产出 debug 签名/未签名的“正式版”。
+gradle.taskGraph.whenReady { graph ->
+    def buildingRelease = graph.allTasks.any { task ->
+        task.name.toLowerCase().contains("release")
+    }
+    if (buildingRelease && !project.hasProperty("releaseStoreFile")) {
+        throw new GradleException(
+                "缺少 release 签名配置（keystore.properties / releaseStoreFile），" +
+                "release 构建已中止，不会回退 debug 签名。" +
+                "CI 请配置 RELEASE_KEYSTORE_BASE64 等 Secrets；" +
+                "本地请在仓库根放置 keystore.properties。")
+    }
 }
