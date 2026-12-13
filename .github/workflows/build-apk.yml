@@ -38,9 +38,9 @@ jobs:
           yes | "$SDKM" --licenses >/dev/null || true
           "$SDKM" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      # 配置了签名 Secrets 时解码 keystore 并生成 keystore.properties（app/build.gradle 读取，
-      # 键名与其 signingConfigs.ciRelease 一致）走固定 release 签名；未配置时打醒目警告并
-      # 回退 debug 签名——CI 保持绿，但该 APK 每次构建签名都不同、无法覆盖升级。
+      # 解码签名 Secrets 并生成 keystore.properties（app/build.gradle 读取，键名与其
+      # signingConfigs.ciRelease 一致）走固定 release 签名。缺任一 Secret 直接失败：
+      # 绝不回退 debug 签名发版（每次构建签名都不同，用户无法覆盖升级）。
       - name: Prepare release signing
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -48,9 +48,14 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "::warning::未配置 RELEASE_KEYSTORE_BASE64 等签名 Secrets，本次 Release APK 将退回 debug 签名（每次构建签名都不同，用户无法覆盖升级）。请在仓库 Settings > Secrets and variables > Actions 配置 RELEASE_KEYSTORE_BASE64 / RELEASE_KEYSTORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD。"
-            exit 0
+          missing=""
+          [ -z "$RELEASE_KEYSTORE_BASE64" ] && missing="$missing RELEASE_KEYSTORE_BASE64"
+          [ -z "$RELEASE_KEYSTORE_PASSWORD" ] && missing="$missing RELEASE_KEYSTORE_PASSWORD"
+          [ -z "$RELEASE_KEY_ALIAS" ] && missing="$missing RELEASE_KEY_ALIAS"
+          [ -z "$RELEASE_KEY_PASSWORD" ] && missing="$missing RELEASE_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::缺少签名 Secrets:$missing。Release 构建已中止，不会回退 debug 签名发版。请在仓库 Settings > Secrets and variables > Actions 配置 RELEASE_KEYSTORE_BASE64 / RELEASE_KEYSTORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD 后重新运行。"
+            exit 1
           fi
           echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > app/release.keystore
           echo "releaseStoreFile=release.keystore" > keystore.properties
